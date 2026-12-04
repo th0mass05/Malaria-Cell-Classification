@@ -1,107 +1,109 @@
+# Malaria cell classification: COMP3204 CW2
 
-# Malaria Parasite Detection: Classical Computer Vision vs Deep Learning
+This project compares hand-crafted computer vision features with deep features for detecting malaria parasites in thin blood smear cells. It uses the NIH "Cell Images for Detecting Malaria" dataset: 27,558 segmented red blood cells, 13,779 Parasitized and 13,779 Uninfected.
 
-Classifying red blood cell microscope images as **parasitised** or **uninfected** with malaria. The project compares a hand-built computer vision pipeline against a convolutional neural network, under an evaluation protocol designed to avoid the data leakage common in public solutions to this dataset.
+- **System A (classical):** segmentation, then hand-crafted features (colour moments, DoG blobs, region properties and shape descriptors), then an SVM or kNN classifier. A dense-SIFT bag of visual words is evaluated as an alternative and as an addition.
+- **System B (CNN):** not written yet (`src/cnn.py` is a stub).
 
-> **In progress.** The evaluation framework and the first classical model are working. The CNN and the full feature set are under development.
+Every system is evaluated with the same **patient-level 5-fold cross-validation**, so no patient's cells appear in both the training and test folds.
 
-![Python](https://img.shields.io/badge/Python-3.13-blue) ![OpenCV](https://img.shields.io/badge/OpenCV-4.x-green) ![scikit-learn](https://img.shields.io/badge/scikit--learn-1.x-orange) ![PyTorch](https://img.shields.io/badge/PyTorch-planned-lightgrey)
+## Current results (System A)
 
----
+These are means over the 5 patient-level folds, with Parasitized as the positive class.
 
-## Why this project
+| Classifier | Features (dims) | Accuracy | Recall | ROC-AUC |
+|---|---|---|---|---|
+| SVM (tuned) | colour moments + DoG + region + shape (52) | 95.7 ± 1.7 | 94.4 | 0.986 |
+| kNN (tuned) | colour moments + DoG + region + shape (52) | 95.0 ± 1.5 | 95.1 | 0.976 |
+| SVM | colour histogram + moments (530) | 93.2 ± 1.4 | 92.0 | 0.978 |
+| SVM | SIFT BoVW, K = 500 | 89.4 ± 2.1 | 87.2 | 0.961 |
 
-Malaria is diagnosed by a trained expert counting parasites under a microscope, which is slow and hard to scale. Automated cell screening could help, but only if it is **sensitive**: a missed infection is far worse than a false alarm. So this project reports **recall** on infected cells alongside accuracy.
+The raw per-fold numbers are in `results/main.csv`, and the feature ablation is in `results/ablation.csv`.
 
-It also asks a practical question: **how close can interpretable, hand-crafted features get to a CNN, and what does each approach actually look at?**
+## Setup
 
-## Highlights
-
-- **Leakage-free evaluation.** The dataset contains many cells from each patient. Many public notebooks split images at random, so cells from the same patient end up in both training and test sets and the scores are inflated. This project uses **patient-grouped stratified 5-fold cross-validation**, with hyperparameter tuning also grouped by patient in the inner loop.
-- **One reusable experiment harness.** Every model (SVM, kNN, and later the CNN and a hybrid) plugs into the same `run_cv()` function. Metrics are logged automatically to CSV, and the report tables are generated from those files rather than typed by hand.
-- **Hand-crafted features computed only on the cell.** Colour statistics are computed inside a segmented cell mask, so the black background does not dominate the features.
-- **Tested, cached pipeline.** Each feature group is cached once as a NumPy array in a fixed row order. Classifier experiments then take seconds to minutes instead of re-processing 27k images each time. The core modules have unit tests (pytest).
-
-## Early results
-
-Patient-level 5-fold cross-validation, **colour features only**, default hyperparameters (no tuning yet):
-
-| Model | Accuracy | Recall (infected) | ROC-AUC |
-|---|---|---|---|
-| kNN (k = 5) | 84.8 ± 1.6% | 77.4% | 0.918 |
-| SVM (RBF kernel) | **93.2 ± 1.4%** | **92.0%** | **0.978** |
-
-A single feature group already reaches 93% accuracy without leaking patients between folds. These are baselines: the remaining feature groups, tuning and the CNN comparison are still to come.
-
-## Approach
-
-```
-cell image ─► background mask ─► hand-crafted features ─► SVM / kNN      (System A: classical)
-          └─► ResNet-18 fine-tuned on cells ───────────────────────────► (System B: deep)
-              CNN embedding + hand-crafted features ─► SVM ────────────► (System C: hybrid)
-```
-
-**Classical pipeline**
-| Stage | Techniques | Status |
-|---|---|---|
-| Cell masking | grey-level thresholding, hole filling | ✅ |
-| Colour features | 512-bin HSV histogram + mean/std/skew of 6 RGB/HSV channels (530 values) | ✅ |
-| Classifiers | RBF-kernel SVM, kNN, standardisation inside the pipeline, grouped grid search | ✅ |
-| Parasite segmentation | CLAHE, filtering, Otsu thresholding, morphology, connected components | 🔄 |
-| Shape and region features | Hu moments, circularity, solidity, Fourier descriptors, blob statistics | 🔄 |
-| Interest-point features | Difference-of-Gaussians blobs, dense SIFT + Bag of Visual Words | 🔄 |
-
-**Planned experiments:** feature ablation (which features matter), data efficiency (performance with 1% to 100% of the training data), robustness to blur, noise and stain colour shifts, and **Grad-CAM** heat-maps compared with the classical parasite masks, to check whether the CNN looks where the parasites are.
-
-## Tech stack
-
-Python · OpenCV · scikit-image · scikit-learn · NumPy · pandas · SciPy · pytest · PyTorch / torchvision (CNN, planned) · Google Colab (GPU training)
-
-## Project structure
-
-```
-src/
-├── make_splits.py        # patient-grouped 5-fold split → splits.csv
-├── data.py               # image loading
-├── evaluate.py           # metrics → results/*.csv, summary and LaTeX tables
-├── run_cv.py             # cross-validation harness shared by every model
-├── features/colour.py    # HSV histogram + colour moments inside the cell mask
-├── build_features.py     # computes and caches features to .npy
-├── classical_utils.py    # feature loading, grouped grid search
-├── svm.py, knn.py        # classical classifiers
-└── cnn.py                # ResNet-18, embeddings, Grad-CAM (in progress)
-tests/                    # pytest unit tests
-results/                  # one CSV per experiment
-```
-
-## Running it
+You need Python 3.11 or newer (the project has been run with 3.13).
 
 ```bash
-git clone <repo-url> && cd <repo-folder>
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-
-# Download the dataset (needs a Kaggle API token)
-bash scripts/download_data.sh
-
-pytest -q                         # run the tests
-python -m src.build_features      # compute and cache features
-python -m src.svm                 # 5-fold patient-level CV → results/main.csv
-python -m src.knn
 ```
 
-## Roadmap
+For a GPU build of PyTorch, install it from [pytorch.org](https://pytorch.org) before running the line above.
 
-- [x] Patient-grouped evaluation harness and metrics logging
-- [x] Colour features, SVM and kNN baselines
-- [ ] Otsu / morphology parasite segmentation
-- [ ] Shape, region, DoG and SIFT Bag-of-Visual-Words features
-- [ ] Tuned classical model on all features, with a feature ablation
-- [ ] Fine-tuned ResNet-18 and a hybrid CNN + hand-crafted model
-- [ ] Grad-CAM interpretability, robustness and data-efficiency experiments
-- [ ] Written report (CVPR format)
+### Getting the data
 
-## Dataset and references
+1. Create a Kaggle API token (Kaggle → Settings → *Create New Token*) and save it to `~/.kaggle/kaggle.json`.
+2. Run `bash scripts/download_data.sh`.
 
-- [NIH "Cell Images for Detecting Malaria"](https://www.kaggle.com/datasets/iarunava/cell-images-for-detecting-malaria): 27,558 cell images from Giemsa-stained thin blood smears, balanced between the two classes.
-- S. Rajaraman et al. *Pre-trained convolutional neural networks as feature extractors toward improved malaria parasite detection in thin blood smear images.* PeerJ, 2018.
+The images should end up in `data/cell_images/{Parasitized,Uninfected}/`. The Kaggle zip also contains a duplicate `data/cell_images/cell_images/` folder. Ignore it: all code reads image paths from `splits.csv`, so it is never used.
+
+## Running System A
+
+Run everything from this folder (`malaria-cv/`) as modules, using `python -m src.<name>`.
+
+```bash
+python -m src.make_splits      # only if splits.csv is missing. It is committed, so don't regenerate it
+python -m src.build_features   # extracts every feature group and caches it to cache/features/*.npy
+python -m src.svm              # SVM on the 52-dim best set
+python -m src.knn              # kNN on the same features
+python -m src.ablation         # single-group and leave-one-out ablation
+python -m src.bovw_svm         # SIFT BoVW, alone or combined with the 52-dim features
+python -m src.image_stats      # image size statistics, written to results/image_size_stats.csv
+```
+
+Some behaviour is controlled by flags at the top of each script, not by command-line arguments:
+
+| File | Flag | Effect |
+|---|---|---|
+| `build_features.py` | `OVERWRITE` | rebuilds feature caches that already exist |
+| `build_features.py` | `BUILD_SIFT` | also builds the dense-SIFT cache needed by `bovw_svm.py` (large) |
+| `build_features.py` | `TEST_LIMIT` | runs on a small balanced subset while developing |
+| `svm.py`, `knn.py` | `GRID_SEARCH` | tunes hyper-parameters on inner patient-grouped folds |
+| `svm.py` | `ABLATION` | runs the extra leave-one-out rows instead of the main model |
+| `bovw_svm.py` | `VOCAB_SIZES`, `GROUPS` | vocabulary sizes to try, and which cached groups to append |
+
+Results are **appended** to `results/<experiment>.csv`, one row per fold. Re-running a system adds duplicate rows, so remove the old ones first if you need a clean table.
+
+## Pipeline
+
+1. **Load:** each image is converted from BGR to RGB and resized to 128 × 128 (`IMG_SIZE` in `config.py`).
+2. **Cell mask:** the greyscale image is thresholded at > 10 and holes are filled (`colours.cell_mask`).
+3. **Parasite mask:** a darkness image is computed inside the cell mask, after shrinking it by 3 px to drop the dark rim. It is thresholded at the larger of the Otsu threshold and *median + 0.12*. A 3 × 3 morphological opening removes noise, then connected regions under 6 px are discarded (`region.parasite_mask`).
+4. **Features:**
+
+| Group | Module | Dims | Contents |
+|---|---|---|---|
+| `colour` | `colours.py` | 530 | 8×8×8 HSV histogram (512) + colour moments (18) |
+| `colour_moments` | `colours.py` | 18 | mean, std and skew of the R, G, B, H, S and V channels |
+| `dog` | `interest_points.py` | 4 | DoG blob count, mean radius, max radius and peak darkness (σ from 1.5 to 8) |
+| `region` | `region.py` | 7 | region count, stained-area ratio, largest-region ratio and area, darkness mean and std, mean saturation |
+| `shape` | `shape.py` | 23 | largest stained region: 7 log Hu moments, circularity, eccentricity, solidity. Cell outline: 10 Fourier descriptors, circularity, eccentricity, solidity |
+| BoVW | `interest_points.py` | K | dense SIFT on a 16 × 16 grid, with a k-means vocabulary learned on training folds only |
+
+5. **Classify:** features are standardised, then classified with an RBF SVM (C ∈ {1, 10}, γ ∈ {scale, 0.01}) or kNN (k ∈ {3, 5, 11, 21}). Grid search uses 3 inner patient-grouped folds.
+
+## Project layout
+
+```
+malaria-cv/
+├── splits.csv            # filename, label, patient_id, fold (shared by every system)
+├── src/
+│   ├── config.py         # paths, classes, seed, number of folds, image size
+│   ├── data.py           # load_splits, fold_indices, load_image
+│   ├── make_splits.py    # builds splits.csv with StratifiedGroupKFold by patient
+│   ├── evaluate.py       # metrics and results CSV writer (use this for every system)
+│   ├── run_cv.py         # shared 5-fold loop
+│   ├── classical.py      # combine_features, tune (grid search)
+│   ├── build_features.py # caches every feature group
+│   ├── svm.py, knn.py, bovw_svm.py, ablation.py
+│   ├── image_stats.py    # dataset size statistics
+│   ├── features/         # one module per feature group, each exposing extract(img, mask=None)
+│   └── cnn.py, corrupt.py, segment.py, preprocess.py   # stubs (not written yet)
+├── scripts/download_data.sh
+├── results/              # per-fold CSVs
+└── cache/, data/         # git-ignored
+```
+
+**Note on segmentation:** `segment.py` is empty, so the parasite mask comes from the fallback in `features/region.py` (`P1_DONE = False`). If `segment.py` is implemented and that flag is turned on, the cached features must be rebuilt and every System A result will change.
