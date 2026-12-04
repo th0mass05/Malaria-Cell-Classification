@@ -50,7 +50,7 @@ def tune(model, grid, X_train, y_train, patientIds_train):
         param_grid = grid,
         cv = inner_folds,
         scoring = "accuracy",
-        n_jobs = -1
+        n_jobs = 4
     )
 
     search.fit(X_train, y_train, groups = patientIds_train)

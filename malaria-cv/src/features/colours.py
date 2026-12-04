@@ -105,3 +105,10 @@ def extract(image, mask = None):
     moms = moments(image, mask)
     feature_vector = np.concatenate([hist, moms])
     return feature_vector
+
+def extract_moments(img, mask=None):
+    """Only the 18 colour moments (no 512-bin histogram).
+    Used to test whether the big histogram is swamping the other features."""
+    if mask is None:
+        mask = cell_mask(img)
+    return moments(img, mask)

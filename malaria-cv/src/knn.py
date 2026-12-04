@@ -6,7 +6,7 @@ from sklearn.preprocessing import StandardScaler
 
 from src.run_cv import run_cv
 
-GROUPS = ["colour"]
+GROUPS = ["dog", "region", "shape", "colour_moments"]
 
 GRID_SEARCH = True
 

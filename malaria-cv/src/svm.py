@@ -5,9 +5,9 @@ from sklearn.pipeline import make_pipeline
 import src.classical
 from src.run_cv import run_cv
 
-GROUPS = ["colour"]
+GROUPS = ["colour_moments", "dog", "region", "shape"]
 
-GRID_SEARCH = True
+GRID_SEARCH = False
 
 SVM_GRID = {
     "svc__C": [1, 10],
@@ -33,14 +33,30 @@ def train_and_predict(X, train_index, test_index, y_train, patient_ids):
     y_score = model.decision_function(X_test)
     return y_pred, y_score
 
+ABLATION_RUNS = [
+    ["region", "shape", "colour_moments"],
+    ["dog", "shape", "colour_moments"],
+    ["dog", "region", "colour_moments"],
+]
+ABLATION = True
+
 def main():
-    X = src.classical.combine_features(GROUPS)
-    feature_name = "+".join(GROUPS)
-    if GRID_SEARCH:
-        name = f"System_A_{feature_name}_SVM_tuned"
+    if ABLATION:
+        for groups in ABLATION_RUNS:
+            X = src.classical.combine_features(groups)
+            feature_name = "+".join(groups)
+            print("\n===", feature_name, "===")
+            # Same naming as the other ablation rows, so they line up in the table
+            run_cv(train_and_predict, X, name=f"A_{feature_name}_svm",
+                   experiment="ablation", features=feature_name)
     else:
-        name = f"System_A_{feature_name}_SVM"
-    run_cv(train_and_predict, X, name = name)
+        X = src.classical.combine_features(GROUPS)
+        feature_name = "+".join(GROUPS)
+        if GRID_SEARCH:
+            name = f"System_A_{feature_name}_SVM_tuned"
+        else:
+            name = f"System_A_{feature_name}_SVM"
+        run_cv(train_and_predict, X, name=name)
 
 if __name__ == "__main__":
     main()
